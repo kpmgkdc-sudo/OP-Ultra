@@ -23,6 +23,15 @@
 
         <!-- It declares support for Android Automotive OS. -->
         <meta-data
+            <activity
+            android:name="com.shilapi.xcertplay.AndroidAutoCaptureActivity"
+            android:exported="true"
+            android:label="AA 仪表投射">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
             android:name="com.android.automotive"
             android:resource="@xml/automotive_app_desc" />
     </application>
