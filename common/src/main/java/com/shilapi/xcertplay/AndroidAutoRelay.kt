@@ -1,5 +1,6 @@
 package com.shilapi.xcertplay
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.PixelFormat
@@ -13,6 +14,7 @@ import android.os.Looper
 import android.os.SystemClock
 import com.heavendoor.ultralab.UltraEngine
 import com.heavendoor.ultralab.UltraMapBuffers
+import com.heavendoor.ultralab.UltraOutputMode
 import com.heavendoor.ultralab.UltraPerformanceBudget
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
@@ -50,6 +52,7 @@ object AndroidAutoRelay {
     @JvmStatic
     @Synchronized
     fun start(
+        context: Context,
         projection: MediaProjection,
         screenWidth: Int,
         screenHeight: Int,
@@ -58,7 +61,18 @@ object AndroidAutoRelay {
         stop()
         UltraMapRelay.pause()
         framesSent = 0L
-        debugStatus = "已拿到录屏权限，正在初始化..."
+        debugStatus = "正在初始化 UltraEngine..."
+
+        // 自动初始化并拉起 OP-Ultra 引擎，切到 ULTRA 模式
+        val engine = UltraEngine.get(context.applicationContext)
+        engine.setProjectionMode(UltraOutputMode.ULTRA)
+        if (!engine.started()) {
+            engine.start()
+        }
+        // 再次暂停原 CarPlay 中继，避免 engine.start() 把它重新拉起
+        UltraMapRelay.pause()
+
+        debugStatus = "已拿到录屏权限，正在初始化虚拟屏幕..."
 
         mediaProjection = projection
         val reader = ImageReader.newInstance(screenWidth, screenHeight, PixelFormat.RGBA_8888, 2)
@@ -85,16 +99,16 @@ object AndroidAutoRelay {
 
             var delivered = false
             try {
-                val engine = UltraEngine.peek()
-                if (engine == null) {
+                val activeEngine = UltraEngine.peek()
+                if (activeEngine == null) {
                     debugStatus = "拦截: UltraEngine 为 null（原版 OP-Ultra 引擎未初始化）"
                     return@scheduleAtFixedRate
                 }
-                if (!engine.started()) {
+                if (!activeEngine.started()) {
                     debugStatus = "拦截: engine.started() 为 false（仪表服务未启动）"
                     return@scheduleAtFixedRate
                 }
-                if (!engine.ultraMode()) {
+                if (!activeEngine.ultraMode()) {
                     debugStatus = "拦截: engine.ultraMode() 为 false（未处于 Ultra 模式）"
                     return@scheduleAtFixedRate
                 }
@@ -149,8 +163,8 @@ object AndroidAutoRelay {
 
                 delivered = main.post {
                     try {
-                        if (owner == generation && UltraEngine.peek() === engine && engine.started()) {
-                            engine.map(UltraEngine.BitmapWrapper(outBitmap, frameTime))
+                        if (owner == generation && UltraEngine.peek() === activeEngine && activeEngine.started()) {
+                            activeEngine.map(UltraEngine.BitmapWrapper(outBitmap, frameTime))
                             framesSent++
                             debugStatus = "正常推流中！已发送 $framesSent 帧"
                         } else {
