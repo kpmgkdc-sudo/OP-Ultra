@@ -73,7 +73,7 @@ object AndroidAutoRelay {
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
             reader.surface,
             null,
-            worker
+            null
         )
 
         val owner = ++generation
