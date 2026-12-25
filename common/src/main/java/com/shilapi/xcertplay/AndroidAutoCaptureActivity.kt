@@ -94,6 +94,7 @@ class AndroidAutoCaptureActivity : Activity() {
                     windowManager.defaultDisplay.getRealMetrics(metrics)
 
                     AndroidAutoRelay.start(
+                        context = this,
                         projection = projection,
                         screenWidth = metrics.widthPixels,
                         screenHeight = metrics.heightPixels,
