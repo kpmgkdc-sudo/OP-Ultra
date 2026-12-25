@@ -1,0 +1,94 @@
+package com.shilapi.xcertplay
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.media.projection.MediaProjectionManager
+import android.os.Bundle
+import android.util.DisplayMetrics
+import android.view.Gravity
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+
+/**
+ * 独立入口：一键请求屏幕捕获权限，启动 AndroidAutoRelay 投射到 OP-Ultra 仪表盘。
+ */
+class AndroidAutoCaptureActivity : Activity() {
+
+    private lateinit var projectionManager: MediaProjectionManager
+    private lateinit var statusText: TextView
+
+    companion object {
+        private const val REQ_CAPTURE = 9001
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#121212"))
+            setPadding(48, 48, 48, 48)
+        }
+
+        statusText = TextView(this).apply {
+            text = "Android Auto 仪表盘投射\n（点击下方按钮授权屏幕捕获）"
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 32)
+        }
+
+        val startBtn = Button(this).apply {
+            text = "开始投射到仪表盘"
+            setOnClickListener {
+                startActivityForResult(projectionManager.createScreenCaptureIntent(), REQ_CAPTURE)
+            }
+        }
+
+        val stopBtn = Button(this).apply {
+            text = "停止投射"
+            setOnClickListener {
+                AndroidAutoRelay.stop()
+                statusText.text = "已停止投射"
+                Toast.makeText(this@AndroidAutoCaptureActivity, "已停止投射", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        layout.addView(statusText)
+        layout.addView(startBtn)
+        layout.addView(stopBtn)
+        setContentView(layout)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_CAPTURE) {
+            if (resultCode == RESULT_OK && data != null) {
+                val projection = projectionManager.getMediaProjection(resultCode, data)
+                if (projection != null) {
+                    val metrics = DisplayMetrics()
+                    @Suppress("DEPRECATION")
+                    windowManager.defaultDisplay.getRealMetrics(metrics)
+
+                    AndroidAutoRelay.start(
+                        projection = projection,
+                        screenWidth = metrics.widthPixels,
+                        screenHeight = metrics.heightPixels,
+                        screenDpi = metrics.densityDpi
+                    )
+                    statusText.text = "投射已启动！\n分辨率: ${metrics.widthPixels}x${metrics.heightPixels}\n现在可切回 Android Auto 查看仪表盘"
+                    Toast.makeText(this, "投射已启动", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                statusText.text = "未授予屏幕捕获权限"
+            }
+        }
+    }
+}
