@@ -19,10 +19,6 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * 捕获 Android Auto 画面（MediaProjection），缩放/裁剪为 1920x720 后，
- * 直接喂给 OP-Ultra 的 UltraEngine 仪表盘通道。
- */
 object AndroidAutoRelay {
     private const val TARGET_W = 1920
     private const val TARGET_H = 720
@@ -41,13 +37,15 @@ object AndroidAutoRelay {
     @Volatile private var generation = 0L
     private var lastCaptureAt = 0L
 
-    // 复用临时画布与目标 Bitmap，避免每帧频繁申请内存导致卡顿
     private var srcBitmap: Bitmap? = null
     private var dstBitmap: Bitmap? = null
     private var dstCanvas: Canvas? = null
 
-    // 裁剪区域（默认取整个屏幕；后续可按你的 P7 分屏位置微调）
     @Volatile var cropRect: Rect? = null
+
+    // 实时诊断信息，直接显示在界面上
+    @Volatile var debugStatus: String = "未启动"
+    @Volatile var framesSent: Long = 0L
 
     @JvmStatic
     @Synchronized
@@ -58,8 +56,9 @@ object AndroidAutoRelay {
         screenDpi: Int
     ) {
         stop()
-        // 先暂停原 CarPlay 的地图中继，避免两边抢画面
         UltraMapRelay.pause()
+        framesSent = 0L
+        debugStatus = "已拿到录屏权限，正在初始化..."
 
         mediaProjection = projection
         val reader = ImageReader.newInstance(screenWidth, screenHeight, PixelFormat.RGBA_8888, 2)
@@ -86,10 +85,26 @@ object AndroidAutoRelay {
 
             var delivered = false
             try {
-                val engine = UltraEngine.peek() ?: return@scheduleAtFixedRate
-                if (!engine.started() || !engine.ultraMode() || owner != generation) return@scheduleAtFixedRate
+                val engine = UltraEngine.peek()
+                if (engine == null) {
+                    debugStatus = "拦截: UltraEngine 为 null（原版 OP-Ultra 引擎未初始化）"
+                    return@scheduleAtFixedRate
+                }
+                if (!engine.started()) {
+                    debugStatus = "拦截: engine.started() 为 false（仪表服务未启动）"
+                    return@scheduleAtFixedRate
+                }
+                if (!engine.ultraMode()) {
+                    debugStatus = "拦截: engine.ultraMode() 为 false（未处于 Ultra 模式）"
+                    return@scheduleAtFixedRate
+                }
+                if (owner != generation) return@scheduleAtFixedRate
 
-                val image = reader.acquireLatestImage() ?: return@scheduleAtFixedRate
+                val image = reader.acquireLatestImage()
+                if (image == null) {
+                    debugStatus = "等待画面: ImageReader 暂无新帧"
+                    return@scheduleAtFixedRate
+                }
                 val frameTime = SystemClock.elapsedRealtime()
                 lastCaptureAt = frameTime
 
@@ -122,28 +137,33 @@ object AndroidAutoRelay {
                     val src = cropRect ?: Rect(0, 0, screenWidth, screenHeight)
                     val dst = Rect(0, 0, TARGET_W, TARGET_H)
                     canvas?.drawBitmap(sBmp, src, dst, null)
-                    // 给 UltraEngine 传副本，避免被主线程异步绘制时覆盖或提前回收
                     dBmp.copy(Bitmap.Config.ARGB_8888, false)
                 } finally {
                     image.close()
                 }
 
-                if (outBitmap == null) return@scheduleAtFixedRate
+                if (outBitmap == null) {
+                    debugStatus = "失败: Bitmap 拷贝为空"
+                    return@scheduleAtFixedRate
+                }
 
                 delivered = main.post {
                     try {
                         if (owner == generation && UltraEngine.peek() === engine && engine.started()) {
                             engine.map(UltraEngine.BitmapWrapper(outBitmap, frameTime))
+                            framesSent++
+                            debugStatus = "正常推流中！已发送 $framesSent 帧"
                         } else {
                             UltraMapBuffers.release(outBitmap)
+                            debugStatus = "丢弃: 主线程回调时 engine 已停止"
                         }
                     } finally {
                         pending.set(false)
                     }
                 }
                 if (!delivered) UltraMapBuffers.release(outBitmap)
-            } catch (_: Exception) {
-                // 单帧失败直接跳过，不中断定时任务
+            } catch (e: Exception) {
+                debugStatus = "异常: ${e.javaClass.simpleName}: ${e.message}"
             } finally {
                 if (!delivered) pending.set(false)
             }
@@ -167,5 +187,6 @@ object AndroidAutoRelay {
         dstBitmap?.recycle()
         dstBitmap = null
         dstCanvas = null
+        debugStatus = "已停止"
     }
 }
