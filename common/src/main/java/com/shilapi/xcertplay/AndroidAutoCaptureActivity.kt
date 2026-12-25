@@ -6,6 +6,8 @@ import android.content.Intent
 import android.graphics.Color
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.DisplayMetrics
 import android.view.Gravity
 import android.widget.Button
@@ -13,13 +15,18 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 
-/**
- * 独立入口：一键请求屏幕捕获权限，启动 AndroidAutoRelay 投射到 OP-Ultra 仪表盘。
- */
 class AndroidAutoCaptureActivity : Activity() {
 
     private lateinit var projectionManager: MediaProjectionManager
     private lateinit var statusText: TextView
+    private val uiHandler = Handler(Looper.getMainLooper())
+
+    private val refreshTask = object : Runnable {
+        override fun run() {
+            statusText.text = "当前状态：\n${AndroidAutoRelay.debugStatus}"
+            uiHandler.postDelayed(this, 500)
+        }
+    }
 
     companion object {
         private const val REQ_CAPTURE = 9001
@@ -55,7 +62,6 @@ class AndroidAutoCaptureActivity : Activity() {
             text = "停止投射"
             setOnClickListener {
                 AndroidAutoRelay.stop()
-                statusText.text = "已停止投射"
                 Toast.makeText(this@AndroidAutoCaptureActivity, "已停止投射", Toast.LENGTH_SHORT).show()
             }
         }
@@ -64,6 +70,16 @@ class AndroidAutoCaptureActivity : Activity() {
         layout.addView(startBtn)
         layout.addView(stopBtn)
         setContentView(layout)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        uiHandler.post(refreshTask)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        uiHandler.removeCallbacks(refreshTask)
     }
 
     @Deprecated("Deprecated in Java")
@@ -83,11 +99,10 @@ class AndroidAutoCaptureActivity : Activity() {
                         screenHeight = metrics.heightPixels,
                         screenDpi = metrics.densityDpi
                     )
-                    statusText.text = "投射已启动！\n分辨率: ${metrics.widthPixels}x${metrics.heightPixels}\n现在可切回 Android Auto 查看仪表盘"
                     Toast.makeText(this, "投射已启动", Toast.LENGTH_SHORT).show()
                 }
             } else {
-                statusText.text = "未授予屏幕捕获权限"
+                AndroidAutoRelay.debugStatus = "未授予屏幕捕获权限"
             }
         }
     }
