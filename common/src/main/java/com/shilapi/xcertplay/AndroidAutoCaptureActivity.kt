@@ -14,6 +14,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.heavendoor.ultralab.UltraEngine
 
 class AndroidAutoCaptureActivity : Activity() {
 
@@ -23,7 +24,16 @@ class AndroidAutoCaptureActivity : Activity() {
 
     private val refreshTask = object : Runnable {
         override fun run() {
-            statusText.text = "当前状态：\n${AndroidAutoRelay.debugStatus}"
+            val engine = UltraEngine.peek()
+            val engineInfo = if (engine == null) {
+                "引擎: 未初始化"
+            } else {
+                val snap = engine.snapshot()
+                val fs = snap.optString("frameServer", "未知")
+                val backend = snap.optString("readerBackend", "未知")
+                "后端: $backend\n服务: ${engine.status}\n投射: ${engine.projectionStatus()}\n帧服务: $fs"
+            }
+            statusText.text = "推流状态：\n${AndroidAutoRelay.debugStatus}\n\n$engineInfo"
             uiHandler.postDelayed(this, 500)
         }
     }
