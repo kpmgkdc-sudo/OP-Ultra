@@ -68,6 +68,15 @@ class AndroidAutoCaptureActivity : Activity() {
             }
         }
 
+        val shizukuBtn = Button(this).apply {
+            text = "切换为 Shizuku 后端并重连"
+            setOnClickListener {
+                val engine = UltraEngine.get(applicationContext)
+                engine.selectNativeReader(false)
+                Toast.makeText(this@AndroidAutoCaptureActivity, "已切换为 Shizuku 后端", Toast.LENGTH_SHORT).show()
+            }
+        }
+
         val stopBtn = Button(this).apply {
             text = "停止投射"
             setOnClickListener {
@@ -78,6 +87,7 @@ class AndroidAutoCaptureActivity : Activity() {
 
         layout.addView(statusText)
         layout.addView(startBtn)
+        layout.addView(shizukuBtn)
         layout.addView(stopBtn)
         setContentView(layout)
     }
