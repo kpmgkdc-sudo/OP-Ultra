@@ -3,6 +3,7 @@ package com.shilapi.xcertplay
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
@@ -15,12 +16,25 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.heavendoor.ultralab.UltraEngine
+import rikka.shizuku.Shizuku
 
 class AndroidAutoCaptureActivity : Activity() {
 
     private lateinit var projectionManager: MediaProjectionManager
     private lateinit var statusText: TextView
     private val uiHandler = Handler(Looper.getMainLooper())
+
+    private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+        if (requestCode == REQ_SHIZUKU) {
+            if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                Toast.makeText(this, "Shizuku 已授权！正在连接...", Toast.LENGTH_SHORT).show()
+                val engine = UltraEngine.get(applicationContext)
+                engine.selectNativeReader(false)
+            } else {
+                Toast.makeText(this, "Shizuku 授权被拒绝", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     private val refreshTask = object : Runnable {
         override fun run() {
@@ -40,11 +54,13 @@ class AndroidAutoCaptureActivity : Activity() {
 
     companion object {
         private const val REQ_CAPTURE = 9001
+        private const val REQ_SHIZUKU = 9002
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
 
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -69,11 +85,23 @@ class AndroidAutoCaptureActivity : Activity() {
         }
 
         val shizukuBtn = Button(this).apply {
-            text = "切换为 Shizuku 后端并重连"
+            text = "授权并连接 Shizuku 后端"
             setOnClickListener {
-                val engine = UltraEngine.get(applicationContext)
-                engine.selectNativeReader(false)
-                Toast.makeText(this@AndroidAutoCaptureActivity, "已切换为 Shizuku 后端", Toast.LENGTH_SHORT).show()
+                try {
+                    if (!Shizuku.pingBinder()) {
+                        Toast.makeText(this@AndroidAutoCaptureActivity, "Shizuku 服务未运行，请先启动 Shizuku", Toast.LENGTH_LONG).show()
+                        return@setOnClickListener
+                    }
+                    if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                        Shizuku.requestPermission(REQ_SHIZUKU)
+                    } else {
+                        val engine = UltraEngine.get(applicationContext)
+                        engine.selectNativeReader(false)
+                        Toast.makeText(this@AndroidAutoCaptureActivity, "Shizuku 已授权，正在重连...", Toast.LENGTH_SHORT).show()
+                    }
+                } catch (e: Throwable) {
+                    Toast.makeText(this@AndroidAutoCaptureActivity, "Shizuku 异常: ${e.message}", Toast.LENGTH_LONG).show()
+                }
             }
         }
 
@@ -90,6 +118,11 @@ class AndroidAutoCaptureActivity : Activity() {
         layout.addView(shizukuBtn)
         layout.addView(stopBtn)
         setContentView(layout)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
     }
 
     override fun onResume() {
